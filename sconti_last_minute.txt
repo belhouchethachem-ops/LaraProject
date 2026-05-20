@@ -1,0 +1,138 @@
+============================================================
+  IMPLEMENTAZIONE SCONTI LAST-MINUTE — EventItalia
+  Funzionalita opzionale (specifiche progetto 2025-2026)
+============================================================
+
+--------------------------------------------------------------
+DESCRIZIONE DELLA FUNZIONALITA
+--------------------------------------------------------------
+La specifica richiede che gli organizzatori possano definire,
+per ogni evento, uno sconto automatico che si attiva negli
+ultimi N giorni prima della data dell'evento.
+
+Parametri definiti dall'organizzatore (per ogni evento):
+  - discount_days       : numero di giorni N prima dell'evento
+  - discount_percentage : percentuale di sconto sul prezzo pieno
+
+Esempio:
+  Evento: 20 giugno 2026
+  discount_days = 7
+  discount_percentage = 20
+
+  => Dal 13 giugno al 19 giugno, il biglietto costa il 20% in meno.
+  => Dal 20 giugno in poi (giorno evento) lo sconto non si applica.
+
+Condizione di attivazione sconto:
+  oggi >= (data_evento - N giorni)  AND  oggi < data_evento
+
+
+--------------------------------------------------------------
+FILE MODIFICATI / CREATI
+--------------------------------------------------------------
+
+1. database/migrations/2026_05_20_000000_add_discount_to_events_table.php
+   - CREATO (nuovo file)
+   - Aggiunge due colonne alla tabella "events":
+       * discount_days        (integer, nullable)
+       * discount_percentage  (decimal 5,2, nullable)
+   - Nullable perche lo sconto e facoltativo: se NULL significa
+     che l'evento non ha sconti last-minute.
+
+2. app/Models/Event.php
+   - Aggiungere 'discount_days' e 'discount_percentage' al $fillable
+   - Aggiungere due metodi helper:
+       * hasActiveDiscount() : bool
+         Controlla se oggi siamo nella finestra di sconto
+       * getEffectivePrice() : float
+         Restituisce il prezzo scontato se lo sconto e attivo,
+         altrimenti il prezzo pieno
+
+3. app/Http/Controllers/OrganizerController.php  — store() e update()
+   - Aggiungere validazione per i due nuovi campi (nullable)
+   - Salvare discount_days e discount_percentage nel DB
+
+4. app/Http/Controllers/UserController.php  — storePurchase()
+   - Usare $event->getEffectivePrice() invece di $event->price
+     per calcolare il totale dell'acquisto
+
+5. resources/views/organizer/events/create.blade.php
+   - Aggiungere sezione opzionale "Sconto Last-Minute" con:
+       * input numerico: "Giorni prima dell'evento"
+       * input decimale: "Percentuale di sconto (%)"
+
+6. resources/views/organizer/events/edit.blade.php
+   - Stessa sezione del punto 5, con valori precompilati
+
+7. resources/views/public/event-detail.blade.php
+   - Se lo sconto e attivo: mostrare prezzo originale barrato
+     e prezzo scontato evidenziato
+
+8. resources/views/user/buy.blade.php
+   - Mostrare il prezzo effettivo (scontato o pieno) che verra
+     addebitato al cliente
+
+
+--------------------------------------------------------------
+RAGIONAMENTO TECNICO — SCELTE IMPLEMENTATIVE
+--------------------------------------------------------------
+
+PERCHE I METODI SONO NEL MODEL (Event.php) E NON NEL CONTROLLER?
+
+  La logica "e attivo lo sconto?" viene usata in piu posti:
+    - nel controller UserController (per calcolare il totale)
+    - nelle view (per mostrare il prezzo)
+  Metterla nel Model centralizza la logica: se domani cambia
+  la regola, si modifica solo in un posto.
+
+PERCHE NULLABLE E NON DEFAULT 0?
+
+  Se i campi fossero 0 di default, non si distinguerebbe tra
+  "sconto non configurato" e "sconto di 0 giorni / 0%".
+  Con NULL si sa con certezza che lo sconto non e stato
+  impostato dall'organizzatore.
+
+QUANDO SI APPLICA IL TOTALE SCONTATO?
+
+  Solo al momento dell'acquisto (storePurchase), non prima.
+  Il prezzo originale rimane salvato nell'evento; lo sconto
+  viene calcolato al volo in base alla data odierna.
+  Il total_price salvato nella tabella purchases riflette
+  gia il prezzo scontato effettivamente pagato.
+
+
+--------------------------------------------------------------
+COME APPLICARE LA MIGRATION AL DATABASE
+--------------------------------------------------------------
+
+1. Aprire il terminale nella cartella del progetto:
+   cd "c:\Users\belho\Desktop\progetto technologie web\laraProject\laraProject"
+
+2. Verificare lo stato delle migration:
+   php artisan migrate:status
+
+3. Applicare la nuova migration:
+   php artisan migrate
+
+4. Verificare su phpMyAdmin:
+   - Aprire la tabella "events"
+   - Cliccare su "Struttura"
+   - Le colonne discount_days e discount_percentage
+     devono apparire in fondo alla lista colonne
+
+
+--------------------------------------------------------------
+TABELLA RIASSUNTIVA MODIFICHE
+--------------------------------------------------------------
+
+File                                        | Tipo modifica
+--------------------------------------------|---------------
+migrations/..._add_discount_to_events.php   | CREATO
+app/Models/Event.php                        | MODIFICATO
+app/Http/Controllers/OrganizerController.php| MODIFICATO
+app/Http/Controllers/UserController.php     | MODIFICATO
+views/organizer/events/create.blade.php     | MODIFICATO
+views/organizer/events/edit.blade.php       | MODIFICATO
+views/public/event-detail.blade.php         | MODIFICATO
+views/user/buy.blade.php                    | MODIFICATO
+
+============================================================
